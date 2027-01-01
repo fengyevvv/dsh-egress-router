@@ -1,7 +1,10 @@
 {
   "name": "dsh-egress-router",
-  "version": "0.1.3",
-  "description": "Purpose-based egress routing for DeepSeek Harness: model traffic direct, web_fetch through a proxy, automatic fallback to direct, switchable in the Web UI.",
+  "version": "0.2.0",
+  "description": "Independent DeepSeek API routing, connectivity checks and automatic failover for DeepSeek Harness.",
+  "scripts": {
+    "test": "node --test"
+  },
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -27,14 +30,14 @@
   ],
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.1-rc.2 <0.3.0"
+    "dsh": ">=0.3.0-rc.5 <0.4.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.0.5",
-    "@deepseek-ai/dsh-http-proxy": ">=0.2.1-rc.2 <0.3.0",
-    "@deepseek-ai/dsh-launch-environment": ">=0.2.1-rc.2 <0.3.0",
-    "@deepseek-ai/schemastery": "~3.18.5",
-    "undici": "^8.11.2"
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-http-proxy": ">=0.3.0-rc.5 <0.4.0",
+    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-rc.5 <0.4.0",
+    "@deepseek-ai/schemastery": "~3.20.1",
+    "undici": "^7.30.0 || ^8.11.2"
   },
   "dsh": {
     "bundle": {

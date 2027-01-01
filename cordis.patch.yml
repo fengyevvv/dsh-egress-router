@@ -5,8 +5,13 @@
       name: dsh-egress-router
       config:
         mode: system
-        proxy: http://127.0.0.1:7897
+        proxy: ""
         keepModelDirect: true
+        # Omit modelMode until the user selects a route. Keep existing v0.1.x preferences.
+        modelProxy: ""
+        modelIntervalMs: 30000
+        modelTimeoutMs: 5000
+        cooldownMs: 120000
         emergencyDirectHosts: []
         fallbackToDirect: false
         probeUrl: https://www.gstatic.com/generate_204

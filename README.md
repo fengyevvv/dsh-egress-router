@@ -1,85 +1,36 @@
 # dsh-egress-router
 
-给 **DeepSeek Harness（DSH）** 用的出站分流插件：
+DeepSeek Harness（DSH）出站分流插件。在 **设置 → 通用 → 出站分流** 中分别选择常规请求和 DeepSeek 模型的线路。可以查看两条线路的检测结果，也可以点击「立即检测」。
 
-- **模型请求（DeepSeek）直连**，不经过代理；
-- **`web_fetch` / 子进程走代理**（Clash、V2Ray 等）；
-- **代理不可用时**只让「应急直连」名单内的域名直连，名单外请求保持失败关闭，避免真实 IP 泄露；代理恢复后自动切回；
-- 在 **设置 → 通用 → 出站分流** 里切换：全部直连 / 跟随系统 / 手动代理。
+**v0.2.0** 适配 DSH `>=0.3.0-rc.5 <0.4.0` 和 Node.js 22 及以上。使用 DSH 0.2.x 时请先查看 [v0.1.3 的兼容范围](https://github.com/fengyevvv/dsh-egress-router/tree/v0.1.3)。
 
-不依赖 `.env`，不写任何状态文件，启动路径零 I/O；失败时保持失败关闭或仅启用应急名单。
+## 选择线路
 
-> 当前版本：`0.1.3` · 平台：Windows（`system` 模式读 Windows 注册表）· 适配 DSH `0.2.1-rc.5`
-
----
-
-## 它解决什么问题
-
-DSH 原生只在启动时读一次代理环境变量，之后没有运行时开关：
-
-- 模型请求和网页抓取走同一条路，没法按用途分开；
-- 代理关掉后 `web_fetch` 直接失败，不会自动回落；
-- 切换代理要改 `~/.dsh/.env` 并重启。
-
-这个插件把策略装进 `@deepseek-ai/dsh-http-proxy` 的进程级 `active` 策略：
-
-- `dsh-web-fetch-http` 每次请求都会调用 `proxyRouteFor(url)`，所以换策略立刻改变 `web_fetch` 的走向；
-- 普通 `fetch()` 读全局 undici dispatcher，也一起改变；
-- 子进程通过导出的 `HTTP(S)_PROXY` / `NO_PROXY` 跟随；
-- `deepseek.com` 始终在 `NO_PROXY` 里。
-
-## 三种模式
-
-| 模式 | 行为 |
+| 常规模式 | 行为 |
 |---|---|
-| `direct` | 不装任何代理，全部直连 |
-| `system` | 读 Windows 注册表 `HKCU\...\Internet Settings` 的 `ProxyEnable` / `ProxyServer` / `ProxyOverride`（也就是 Clash 的「系统代理」开关） |
-| `manual` | 用配置里的 `proxy` 地址 |
+| 全部直连 `direct` | 优先级最高，模型也固定直连 |
+| 跟随系统 `system` | 默认。Windows 优先读取系统 HTTP(S) 代理，未检测到时使用启动环境变量。其他平台只读取启动环境变量。两者均无时常规请求直连 |
+| 手动代理 `manual` | 填入自己的 HTTP 或 HTTPS 代理地址。支持提供 HTTP 代理的混合端口 |
 
-健康检查：每 `probeIntervalMs` 毫秒**通过代理实际请求一次** `probeUrl`；失败时进入“代理不可用”状态：
+在「跟随系统」或「手动代理」下，**DeepSeek 模型连接** 有三种选择。
 
-- 只有 `emergencyDirectHosts` 里的域名改为直连；
-- 其他请求继续走已失效的代理并失败，**不会自动切直连**；
-- 代理恢复后，名单内域名自动回到代理。
-
-只有显式设置 `fallbackToDirect: true` 时才恢复旧行为：代理失败时全部直连（可能暴露真实 IP，不推荐）。
-
-## 应急直连
-
-**设置 → 通用 → 出站分流 → 应急直连**：
-
-- 输入域名或 IP，点「添加」；
-- 每条右侧 `×` 删除；
-- 只有代理不可用时才生效；代理正常时这些域名仍然走代理；
-- 名单为空时，代理一挂，所有外网请求都会失败（失败关闭）。
-
-## 兼容性
-
-| 项 | 要求 |
+| 模型模式 | 行为 |
 |---|---|
-| DSH | `0.2.1-rc.2` 到 `0.2.x`（`0.2.1-rc.5` 实测） |
-| 平台 | Windows 10/11（`system` 模式依赖注册表） |
-| Node | DSH 自带运行时即可（Node 22+） |
-| 代理 | HTTP(S) 代理；Clash 的「混合端口」用 `http://127.0.0.1:7897` 即可 |
+| 直连 `direct` | 新安装默认值。只检查直连 |
+| 代理 `proxy` | 优先使用高级设置里的独立代理。留空时使用常规代理。没有可用代理时请求会失败 |
+| 自动切换 `auto` | 从直连开始，同时检查两条线路。直连连续两次网络故障且代理检测成功时切到代理 |
 
-非 Windows 上 `system` 模式只读启动环境变量，不会读系统代理设置。
+自动模式下，直连连续三次检测成功且距切换已满 120 秒时切回。若代理连续两次网络故障且直连正常，可以提前切回。两条线路都不可用时保留原线路。切换只影响后续请求，插件不会重发对话或中断现有流。DSH 自身仍可能重试。
 
-## 安装
+**想在直连不稳定时自动切换**，请先设置常规代理或独立代理，再选择「自动切换」并点击「立即检测」。代理软件的分流规则仍决定最终出口。如果它将目标域名设为直连，两条线路可能实际相同。
 
-### 方式 A：手动安装（已实测，推荐）
+## 安装、升级和回退
 
-1. 从 [Releases](../../releases) 下载 `dsh-egress-router-0.1.3.zip`，解压；或直接 clone 本仓库。
-2. 把 `lib/` 和 `package.json` 复制到 profile 的 `node_modules` 下：
-
-```powershell
-$src = ".\dsh-egress-router"                # clone 出来的目录；Release 解压后按实际文件夹名改
-$dst = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-egress-router"
-New-Item -ItemType Directory -Force $dst | Out-Null
-Copy-Item "$src\lib" $dst -Recurse -Force
-Copy-Item "$src\package.json" $dst -Force
-```
-
-3. 在 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` 末尾追加：
+1. 从 [Releases](https://github.com/fengyevvv/dsh-egress-router/releases) 下载对应版本的 ZIP。TGZ 为带 `package/` 目录的插件包。
+2. 完全退出 DSH，备份当前 profile 里的插件目录和 `cordis.patch.yml`。升级时保留原有的 profile 配置。
+3. 将解压后的 `dsh-egress-router` 目录放在该 profile 的 `node_modules/` 下，确保其中直接包含 `package.json`、`lib/` 和插件自带的 `cordis.patch.yml`。
+4. 已通过 bundle 注册或已有 `egress-router` 条目时跳过此步。首次手动安装时，在 profile 的 `cordis.patch.yml` 列表中加入下方条目。若原文件只有 `[]`，用下方内容替换它。
+5. 重新启动 DSH，打开「设置 → 通用 → 出站分流」。之后在设置页修改线路即可生效。
 
 ```yaml
 - insert:
@@ -87,96 +38,41 @@ Copy-Item "$src\package.json" $dst -Force
       name: dsh-egress-router
       config:
         mode: system
-        proxy: http://127.0.0.1:7897
-        keepModelDirect: true
+        modelMode: direct
 ```
 
-4. 完全退出 DSH（托盘也要退），重新打开。
+旧配置没有 `modelMode` 时，`keepModelDirect: true` 对应直连，`false` 对应代理。后者需要有效的代理地址。升级不会自动开启双路探测。
 
-### 方式 B：作为 bundle 安装（发布到 npm 后）
+**回退**时完全退出 DSH，恢复备份的插件目录和对应的配置条目，再重新启动。请确认旧版与当前 DSH 兼容。需要暂时停用时可在启动前设置环境变量 `DSH_EGRESS_DISABLE=1`。
 
-```powershell
-dsh plugin --profile web add dsh-egress-router
-```
+## 应急直连和高级配置
 
-或在 Web UI：**设置 → 插件 → 添加插件**，填 `dsh-egress-router`。
+常规代理健康检查失败时，「应急直连」名单内的域名或具体 IP 可以直连。代理恢复后撤销这部分例外。名单默认为空，其他请求继续遵循常规代理和原有绕过规则。模型独立策略不受应急名单控制。
 
-> `desktop` profile 由桌面应用管理，不要用命令行 `dsh plugin --profile desktop`；桌面上请走 Web UI 的「添加插件」。
-> 上面的 `web` 只是示例 profile 名，换成你自己的 profile。
-
-本包带有 `dsh.bundle.patch`，bundle 安装会自己创建 `egress-router` 行。**不要**再按方式 A 手写 `insert`，否则会出现两条同 id 的条目。
-
-> 方式 B 未在干净 DSH 上实测，建议先用 lab profile 验证。
-
-## 配置
-
-| 字段 | 默认 | 说明 |
+| 配置字段 | 默认值 | 用途 |
 |---|---|---|
-| `enabled` | `true` | 总开关；`false` 时还原启动时的策略 |
-| `mode` | `system` | `direct` / `system` / `manual` |
-| `proxy` | `http://127.0.0.1:7897` | manual 模式的代理地址，只支持 `http://` / `https://` |
-| `keepModelDirect` | `true` | 把 `deepseek.com` 加进 `NO_PROXY` |
-| `noProxy` | `[]` | 额外直连主机（**始终**绕过代理；可写具体 IP / 主机名，不支持 `192.168.*` 这类网段） |
-| `emergencyDirectHosts` | `[]` | **仅代理不可用**时直连的域名列表；名单外请求保持失败关闭 |
-| `fallbackToDirect` | `false` | 设为 `true` 时，代理不可用就全部直连（旧行为，可能泄露 IP） |
-| `probeUrl` | `https://www.gstatic.com/generate_204` | 通过代理实际请求的探测地址 |
-| `probeIntervalMs` | `5000` | 探测周期；`0` 关闭探测 |
-| `probeTimeoutMs` | `2500` | 单次 HTTP 探测超时 |
+| `enabled` | `true` | 插件开关 |
+| `proxy`、`modelProxy` | 空 | 手动代理、模型独立代理 |
+| `modelIntervalMs` | 30000 | 模型检测间隔，首次网络失败后可提前复检 |
+| `modelTimeoutMs` | 5000 | 单次模型检测超时 |
+| `cooldownMs` | 120000 | 正常回切前的最短等待时间 |
+| `noProxy` | `[]` | 常规请求始终绕过代理的主机 |
+| `emergencyDirectHosts` | `[]` | 常规代理故障时额外允许直连的主机 |
+| `fallbackToDirect` | `false` | 设为 true 会在常规代理故障时让全部常规请求直连，可能暴露出口 IP |
+| `probeUrl` | `https://www.gstatic.com/generate_204` | 通过常规代理检测网络的目标 |
+| `probeIntervalMs`、`probeTimeoutMs` | 5000、2500 | 常规检测间隔和超时。间隔为 0 时关闭常规检测 |
 
-环境变量 kill switch：`DSH_EGRESS_DISABLE=1` 时插件完全不接管。
+配置文件使用毫秒，设置页使用秒。名单支持具体域名和 IP，不支持网段。代理地址保存在 profile 中，请勿填入密码或令牌。
 
-## Web UI
+## 检测范围与隐私
 
-**设置 → 通用 → 出站分流**：
-
-- 下拉框：全部直连 / 跟随系统 / 手动代理；
-- 手动模式显示代理地址输入框；
-- 「模型请求直连」复选框；
-- 「应急直连」列表：输入域名/IP 后点“添加”，每条右侧 `×` 删除；仅在代理不可用时生效。
-
-保存写入 profile 的 `cordis.patch.yml`，Host 收到配置更新后立即重新安装策略，无需重启。
-
-## 验证
-
-- 问模型一句话，能正常回复 → 模型直连正常；
-- 让 agent 抓 `https://en.wikipedia.org/robots.txt` → 200 说明网页走了代理；
-- 设置页能看到「出站分流」→ client 半边加载正常；
-- 关掉 Clash，等 5～10 秒再抓外网 → 名单外应报网络错误；名单内国内站仍可直连；重新打开 Clash 后名单内域名自动回代理。
-
-## 安全设计
-
-1. `apply()` 不读写文件、不探测网络、不抛异常；
-2. 所有探测/换策略都在 `setImmediate` 之后异步执行；
-3. 任何失败（代理 URL 非法、注册表读失败、install 抛错）都保持失败关闭，或只启用应急名单；不会自动全量直连；
-4. 不使用 `setInterval`，定时器由插件生命周期管理并在卸载时清理；
-5. 卸载/关闭时把启动时的策略还原，包括环境变量；
-6. 不写任何 JSON / 状态文件，重启不会读到半截数据。
-
-## 回退
-
-1. 完全退出 DSH；
-2. 删除 `cordis.patch.yml` 里本插件的 `- insert:` 块；
-3. 重启；
-4. 可选：删除 `profiles\<name>\node_modules\dsh-egress-router`。
-
-不会影响 profile 里其他插件配置。
-
-## 已知限制
-
-- 只支持 HTTP(S) 代理；SOCKS 会被 `@deepseek-ai/dsh-http-proxy` 拒绝并跳过。
-- Windows `ProxyOverride` 里的 `192.168.*`、`10.*`、CIDR 无法用共享匹配器表达，会被丢弃；`web_fetch` 本来就拒绝私有地址，所以只影响局域网 MCP / 子进程访问内网设备。需要时用 `noProxy` 列出具体主机。
-- Clash 的 fake-ip 模式（DNS 返回 `198.18.0.0/15`）不影响走代理的请求；只在直连（应急名单）时可能被 DSH 的私有地址校验拦住。
-- 代理地址不要写带账号密码的 URL（会明文落盘）。
-- `system` 模式只读 Windows 注册表；macOS / Linux 只读启动环境变量。
+- 模型分流仅作用于通过进程全局 Undici dispatcher 发送到 `https://api.deepseek.com` 的请求。自定义接口、显式指定其他 dispatcher 的请求和子进程不受该模型策略控制。
+- 插件向 `https://api.deepseek.com/anthropic/v1/messages` 发送不带 API 密钥和对话内容的 HEAD 请求。HTTP 401 表示接口可达，无法据此判断账号权限、余额或长连接稳定性。HTTP 错误不会计为断网。
+- 自动模式会同时发起直连和代理探测。直连会向目标暴露出口 IP，代理服务可能看到目标域名和连接时间。需要始终使用代理时请选择固定代理模式。
+- 状态接口仅显示线路、代理来源类别、检测耗时和有限的错误码，不返回代理地址或原始异常信息。
 
 ## 开发
 
-无构建步骤；`lib/client.js` 是手写的 `window.__ModuleLoader__` bundle。
+在仓库根目录运行 `node --test`。测试使用模拟请求，无需真实模型账号。插件无需构建。
 
-```powershell
-node test/policy.test.mjs
-```
-
-## License
-
-[MIT](./LICENSE)
+[更新记录](./CHANGELOG.md) · [MIT 许可证](./LICENSE)

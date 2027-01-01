@@ -6,3 +6,13 @@ dist/
 .DS_Store
 Thumbs.db
 .env
+.env.*
+*.zip
+*.bak
+*.jsonl
+logs/
+backup/
+lab-home/
+coverage/
+*.local.yml
+*.local.yaml

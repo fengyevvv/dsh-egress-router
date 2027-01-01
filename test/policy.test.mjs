@@ -16,8 +16,8 @@ import {
 import { readWindowsSystemProxy } from '../lib/windows-proxy.js';
 
 test('normalizeProxyUrl accepts only http(s) with a host', () => {
-	assert.equal(normalizeProxyUrl('http://127.0.0.1:7897'), 'http://127.0.0.1:7897/');
-	assert.equal(normalizeProxyUrl('  https://proxy.local:8443  '), 'https://proxy.local:8443/');
+	assert.equal(normalizeProxyUrl('http://127.0.0.1:8080'), 'http://127.0.0.1:8080/');
+	assert.equal(normalizeProxyUrl('  https://proxy.example:8443  '), 'https://proxy.example:8443/');
 	assert.equal(normalizeProxyUrl('socks5://127.0.0.1:1080'), null);
 	assert.equal(normalizeProxyUrl('not a url'), null);
 	assert.equal(normalizeProxyUrl(''), null);
@@ -37,8 +37,8 @@ test('mergeNoProxy trims, drops blanks, dedupes case-insensitively', () => {
 });
 
 test('resolveEffective applies defaults and clamps probe settings', () => {
-	const effective = resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:7897' });
-	assert.equal(effective.proxyUrl, 'http://127.0.0.1:7897/');
+	const effective = resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:8080' });
+	assert.equal(effective.proxyUrl, 'http://127.0.0.1:8080/');
 	assert.equal(effective.keepModelDirect, true);
 	assert.equal(effective.fallbackToDirect, false);
 	assert.deepEqual(effective.emergencyDirectHosts, []);
@@ -59,8 +59,8 @@ test('effectiveNoProxy always carries model hosts and loopback', () => {
 	assert.ok(bypass.split(',').includes('::1'));
 	const noModel = effectiveNoProxy(resolveEffective({ keepModelDirect: false }));
 	assert.ok(!noModel.split(',').includes('deepseek.com'));
-	const withEmergency = effectiveNoProxy(resolveEffective({}), ['baidu.com']);
-	assert.ok(withEmergency.split(',').includes('baidu.com'));
+	const withEmergency = effectiveNoProxy(resolveEffective({}), ['example.org']);
+	assert.ok(withEmergency.split(',').includes('example.org'));
 });
 
 test('planFor: direct mode publishes no proxy names', () => {
@@ -69,44 +69,44 @@ test('planFor: direct mode publishes no proxy names', () => {
 
 test('planFor: manual mode proxies with bypass and model direct', () => {
 	const plan = planFor(
-		resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:7897', emergencyDirectHosts: ['baidu.com'] }),
+		resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:8080', emergencyDirectHosts: ['example.org'] }),
 		true
 	);
 	assert.equal(plan.kind, 'proxy');
-	assert.equal(plan.values.http_proxy, 'http://127.0.0.1:7897/');
-	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:7897/');
+	assert.equal(plan.values.http_proxy, 'http://127.0.0.1:8080/');
+	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:8080/');
 	assert.match(plan.values.no_proxy, /deepseek\.com/);
 	assert.match(plan.values.no_proxy, /localhost/);
-	assert.ok(!plan.values.no_proxy.split(',').includes('baidu.com'));
+	assert.ok(!plan.values.no_proxy.split(',').includes('example.org'));
 });
 
 test('planFor: unreachable proxy stays fail-closed by default', () => {
-	const plan = planFor(resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:7897' }), false);
+	const plan = planFor(resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:8080' }), false);
 	assert.equal(plan.kind, 'proxy');
-	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:7897/');
-	assert.ok(!plan.values.no_proxy.split(',').includes('baidu.com'));
+	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:8080/');
+	assert.ok(!plan.values.no_proxy.split(',').includes('example.org'));
 });
 
 test('planFor: unreachable proxy enables only the emergency direct hosts', () => {
 	const plan = planFor(
 		resolveEffective({
 			mode: 'manual',
-			proxy: 'http://127.0.0.1:7897',
-			emergencyDirectHosts: ['baidu.com', 'bilibili.com']
+			proxy: 'http://127.0.0.1:8080',
+			emergencyDirectHosts: ['example.org', 'example.net']
 		}),
 		false
 	);
 	assert.equal(plan.kind, 'proxy');
-	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:7897/');
-	assert.ok(plan.values.no_proxy.split(',').includes('baidu.com'));
-	assert.ok(plan.values.no_proxy.split(',').includes('bilibili.com'));
+	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:8080/');
+	assert.ok(plan.values.no_proxy.split(',').includes('example.org'));
+	assert.ok(plan.values.no_proxy.split(',').includes('example.net'));
 	assert.equal(plan.emergency, true);
 	assert.equal(plan.emergencyCount, 2);
 });
 
 test('planFor: fallbackToDirect=true opts into all-direct on failure', () => {
 	assert.deepEqual(
-		planFor(resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:7897', fallbackToDirect: true }), false),
+		planFor(resolveEffective({ mode: 'manual', proxy: 'http://127.0.0.1:8080', fallbackToDirect: true }), false),
 		{ kind: 'fallback', values: {} }
 	);
 });
@@ -121,16 +121,16 @@ test('planFor: manual mode without a usable URL stays direct', () => {
 test('planFor: system mode reuses launch proxy variables', () => {
 	const effective = resolveEffective(
 		{ mode: 'system', keepModelDirect: true },
-		{ envValues: { https_proxy: 'http://127.0.0.1:7897', no_proxy: 'corp.example' } }
+		{ envValues: { https_proxy: 'http://127.0.0.1:8080', no_proxy: 'corp.example' } }
 	);
 	const plan = planFor(effective, true);
 	assert.equal(plan.kind, 'proxy');
-	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:7897');
+	assert.equal(plan.values.https_proxy, 'http://127.0.0.1:8080');
 	assert.match(plan.values.no_proxy, /corp\.example/);
 	assert.match(plan.values.no_proxy, /deepseek\.com/);
 	const down = planFor(effective, false);
 	assert.equal(down.kind, 'proxy');
-	assert.equal(down.values.https_proxy, 'http://127.0.0.1:7897');
+	assert.equal(down.values.https_proxy, 'http://127.0.0.1:8080');
 });
 
 test('proxyOfEnv prefers https, then http, then all', () => {
@@ -140,21 +140,21 @@ test('proxyOfEnv prefers https, then http, then all', () => {
 });
 
 test('probeTarget derives host and default port', () => {
-	assert.deepEqual(probeTarget('http://127.0.0.1:7897/'), { host: '127.0.0.1', port: 7897 });
-	assert.deepEqual(probeTarget('https://proxy.local'), { host: 'proxy.local', port: 443 });
-	assert.deepEqual(probeTarget('http://proxy.local'), { host: 'proxy.local', port: 80 });
-	assert.deepEqual(probeTarget('http://[::1]:7897/'), { host: '::1', port: 7897 });
+	assert.deepEqual(probeTarget('http://127.0.0.1:8080/'), { host: '127.0.0.1', port: 8080 });
+	assert.deepEqual(probeTarget('https://proxy.example'), { host: 'proxy.example', port: 443 });
+	assert.deepEqual(probeTarget('http://proxy.example'), { host: 'proxy.example', port: 80 });
+	assert.deepEqual(probeTarget('http://[::1]:8080/'), { host: '::1', port: 8080 });
 	assert.equal(probeTarget(''), null);
 });
 
 test('parseWindowsProxyServer handles both registry shapes', () => {
-	assert.deepEqual(parseWindowsProxyServer('127.0.0.1:7897'), {
-		httpProxy: 'http://127.0.0.1:7897/',
-		httpsProxy: 'http://127.0.0.1:7897/'
+	assert.deepEqual(parseWindowsProxyServer('127.0.0.1:8080'), {
+		httpProxy: 'http://127.0.0.1:8080/',
+		httpsProxy: 'http://127.0.0.1:8080/'
 	});
-	assert.deepEqual(parseWindowsProxyServer('http=127.0.0.1:7897;https=127.0.0.1:7898'), {
-		httpProxy: 'http://127.0.0.1:7897/',
-		httpsProxy: 'http://127.0.0.1:7898/'
+	assert.deepEqual(parseWindowsProxyServer('http=127.0.0.1:8080;https=127.0.0.1:8081'), {
+		httpProxy: 'http://127.0.0.1:8080/',
+		httpsProxy: 'http://127.0.0.1:8081/'
 	});
 	assert.deepEqual(parseWindowsProxyServer('socks=127.0.0.1:1080'), {
 		socksProxy: '127.0.0.1:1080'
@@ -164,7 +164,7 @@ test('parseWindowsProxyServer handles both registry shapes', () => {
 });
 
 test('parseWindowsProxyOverride expands <local> and drops unrepresentable rules', () => {
-	assert.deepEqual(parseWindowsProxyOverride('<local>;*.example.com;10.*;192.168.0.0/16;direct.test'), [
+	assert.deepEqual(parseWindowsProxyOverride('<local>;*.example.com;192.0.2.*;192.0.2.0/24;direct.test'), [
 		'localhost',
 		'127.0.0.1',
 		'::1',
@@ -176,7 +176,7 @@ test('parseWindowsProxyOverride expands <local> and drops unrepresentable rules'
 
 const REGISTRY = {
 	ProxyEnable: ['REG_DWORD', '0x1'],
-	ProxyServer: ['REG_SZ', '127.0.0.1:7897'],
+	ProxyServer: ['REG_SZ', '127.0.0.1:8080'],
 	ProxyOverride: ['REG_SZ', '<local>;*.corp.test']
 };
 
@@ -193,8 +193,8 @@ function fakeRun(overrides = {}) {
 
 test('readWindowsSystemProxy reads only an enabled, usable proxy', () => {
 	assert.deepEqual(readWindowsSystemProxy(fakeRun()), {
-		httpProxy: 'http://127.0.0.1:7897/',
-		httpsProxy: 'http://127.0.0.1:7897/',
+		httpProxy: 'http://127.0.0.1:8080/',
+		httpsProxy: 'http://127.0.0.1:8080/',
 		noProxy: ['localhost', '127.0.0.1', '::1', 'corp.test']
 	});
 	assert.equal(readWindowsSystemProxy(fakeRun({ ProxyEnable: ['REG_DWORD', '0x0'] })), null);
@@ -205,9 +205,9 @@ test('readWindowsSystemProxy reads only an enabled, usable proxy', () => {
 test('applySystemDetection fills proxy and bypass without losing user rules', () => {
 	const effective = resolveEffective({ mode: 'system', noProxy: ['user.test'] });
 	const merged = applySystemDetection(
-		{ httpsProxy: 'http://127.0.0.1:7897/', noProxy: ['corp.test'] },
+		{ httpsProxy: 'http://127.0.0.1:8080/', noProxy: ['corp.test'] },
 		effective
 	);
-	assert.equal(merged.proxyUrl, 'http://127.0.0.1:7897/');
+	assert.equal(merged.proxyUrl, 'http://127.0.0.1:8080/');
 	assert.deepEqual(merged.noProxy, ['user.test', 'corp.test']);
 });
